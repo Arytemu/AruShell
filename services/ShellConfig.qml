@@ -47,6 +47,7 @@ Singleton {
     property int toastDurationMs: 3000
     property bool osdEnabled: true
     property bool showWeatherInIsland: true
+    property string weatherCity: "" 
     property string musicClientMode: "auto"
     property string musicCustomClient: ""
     property var pillItems: ["wifi", "bt", "volume", "battery"]
@@ -272,6 +273,7 @@ Singleton {
             toastDurationMs: toastDurationMs,
             osdEnabled: osdEnabled,
             showWeatherInIsland: showWeatherInIsland,
+            weatherCity: weatherCity,
             musicClientMode: musicClientMode,
             musicCustomClient: musicCustomClient,
             pillItems: pillItems,
@@ -365,6 +367,7 @@ Singleton {
                 if (d.toastDurationMs !== undefined) root.toastDurationMs = Math.max(1500, Math.min(8000, Number(d.toastDurationMs)))
                 if (d.osdEnabled !== undefined) root.osdEnabled = !!d.osdEnabled
                 if (d.showWeatherInIsland !== undefined) root.showWeatherInIsland = !!d.showWeatherInIsland
+                if (d.weatherCity !== undefined) root.weatherCity = String(d.weatherCity)
                 if (d.musicClientMode !== undefined) root.musicClientMode = String(d.musicClientMode)
                 if (d.musicCustomClient !== undefined) root.musicCustomClient = String(d.musicCustomClient)
                 if (Array.isArray(d.pillItems) && d.pillItems.length > 0) root.pillItems = d.pillItems

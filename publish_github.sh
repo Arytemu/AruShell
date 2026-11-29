@@ -4,7 +4,7 @@ set -euo pipefail
 # Universal GitHub publisher & release formatter for Arytemu/AruShell
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_SLUG="Arytemu/AruShell"
-RELEASE_TAG="${1:-v1.2.5}"
+RELEASE_TAG="${1:-v1.3.5}"
 TMP_REPO="/tmp/AruShell-gh-publish"
 
 echo "==> Публикация и оформление ${REPO_SLUG} (${RELEASE_TAG})..."
@@ -32,7 +32,7 @@ rm -rf "${TMP_REPO}/.git.bak" "${TMP_REPO}/.venv" "${TMP_REPO}/__pycache__" "${T
 cd "${TMP_REPO}"
 git add -A
 if ! git diff --cached --quiet; then
-    git commit -m "Release ${RELEASE_TAG}: Caelestia lock screen, 4-tab Dynamic Island, QuickSettings constructor, Wi-Fi & MPRIS fixes"
+    git commit -m "Release ${RELEASE_TAG}: 3D skewed wallpaper carousel (video/GIF), Material You Share Picker, screen recording & power selector"
 fi
 
 if ! git remote get-url origin >/dev/null 2>&1; then
@@ -41,10 +41,9 @@ else
     git push -u origin main
 fi
 
-# Update About: Description & Topics
 echo "==> Обновляю Description и Topics репозитория..."
 gh repo edit "${REPO_SLUG}" \
-    --description "Material 3 Expressive Desktop Shell built with Quickshell (Qt6 QML) for Hyprland — Caelestia-style lock screen, 4-tab Dynamic Island, live wallpaper theming, QuickSettings constructor, Pac-Man workspaces & screenshot tool" \
+    --description "Material 3 Expressive Desktop Shell built with Quickshell (Qt6 QML) for Hyprland — 3D skewed wallpaper carousel (images/GIF/video + SDDM sync), Material You Share Picker with live previews, 4-column drag & resize QuickSettings, screen recorder, Cava visualizer, 4-tab Dynamic Island & Caelestia lock screen" \
     --add-topic quickshell \
     --add-topic hyprland \
     --add-topic material-you \
@@ -56,22 +55,23 @@ gh repo edit "${REPO_SLUG}" \
     --add-topic dotfiles \
     --add-topic desktop-shell
 
-# Create release zip asset
 ZIP_ASSET="/tmp/AruShell-${RELEASE_TAG}.zip"
 rm -f "${ZIP_ASSET}"
 (cd "$(dirname "${SCRIPT_DIR}")" && zip -qr "${ZIP_ASSET}" "$(basename "${SCRIPT_DIR}")" -x "*/.git/*" "*/.venv/*" "*/__pycache__/*" "*.pyc") || true
 
-NOTES="## Что внутри AruShell ${RELEASE_TAG}
-- **Экран блокировки в стиле Caelestia** (\`Super + L\` + автолок 10 мин в \`hypridle\`): двухфазная анимация замка и плавающей bento-карточки, шрифт Bebas Neue, погода, \`arushellfetch.sh\`, медиа, индикаторы CPU/RAM/BAT и уведомления.
-- **Dynamic Island (4 вкладки)**: Dashboard с календарём, Media с синхронизированным текстом песни, Performance с живой скоростью сети (\`↓/↑\`) и Weather с прогнозом на 3 дня; плавная подстройка размера под контент.
-- **Material You из текущих обоев + карусель (\`Super + W\`)**: автоперекрашивание всего HUD, свои папки с обоями, переключение стрелками, Тёмная и Светлая темы, прозрачность панелей.
-- **QuickSettings-конструктор**: добавление/удаление плиток и значков пилюли, ширина плиток \`1× / 2×\`, настройка размеров, Game Mode, Keep Awake, выбор Wi-Fi с паролем (без лагов сети).
-- **Pac-Man Workspaces & Скриншоты**: красная пульсирующая подсветка urgent-воркспейсов, замороженный скриншот с лупой (\`Super + Shift + S\` / \`Print\`), мгновенный OSD раскладки через Hyprland IPC.
-- **Нативные и Electron-плееры (MPRIS)**: выбор клиента (\`Авто\`, \`Яндекс Музыка\`, \`Spotify\`, \`Apple Music\`, \`YT Music\`, \`Свой\`) с игнорированием браузеров и Telegram Web.
+NOTES="## Что нового в AruShell ${RELEASE_TAG}
+- **Полноэкранная 3D-карусель обоев (\`Super + W\`) с поддержкой видео и GIF**: скошенные параллелограммы с неискажённым изображением внутри, живое расширение новых обоев поверх старых, прокрутка колёсиком и клавиатурой, поиск \`Ctrl+F\`, поддержка \`.mp4/.webm/.mkv/.gif\` с авто-превью через \`ffmpeg\`, автопауза под окнами и управление папками в Настройках.
+- **Нативный Material You Share Picker (\`xdph.conf\`)**: заменяет стандартное окно \`hyprland-share-picker\` на оверлей в стиле AruShell с живым превью мониторов и открытых окон (\`ScreencopyView\`) + выделением области (\`slurp\`).
+- **Запись экрана и области**: плитка «Запись» в QuickSettings (весь экран / область + звук системы через \`wf-recorder\` / \`wl-screenrec\`), пульсирующий таймер и остановка в один клик прямо в \`DynamicIsland\`.
+- **Новое меню режимов питания**: клик по плитке «Питание» открывает 3 карточки — **Эко**, **Баланс** и **Производительность**.
+- **Автосинхронизация SDDM без пароля**: выбранные обои (включая видео-кадры) и палитра Material You автоматически обновляются в теме SDDM (\`/var/cache/arushell-sddm\`).
+- **Надёжная погода на Open-Meteo + выбор города**: резервный \`wttr.in\`, кэш, автоповтор на старте и поле «Город для погоды» в настройках.
+- **Оптимизация и полировка**: GPU \`Scale\`/\`Translate\` анимации, точная зона наведения дока по центру, фиксированные слоты шрифтов в \`AlbumCard\`, раскладконезависимый бинд скриншота \`Super+Shift+code:39\` и полная очистка легаси-кода.
 
 ### Установка и обновление
 - Первая установка: \`./install.sh\`
-- Быстрое обновление (1 сек): \`./update.sh\`"
+- Быстрое обновление (сохраняет настройки): \`./update.sh\`
+- Подключить автосинхронизацию SDDM (1 раз): \`./install_sddm_theme.sh\`"
 
 echo "==> Публикую релиз ${RELEASE_TAG}..."
 if gh release view "${RELEASE_TAG}" --repo "${REPO_SLUG}" >/dev/null 2>&1; then

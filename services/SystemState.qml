@@ -76,6 +76,17 @@ Singleton {
     property string powerProfile: ""
     property var powerProfiles: []
 
+    // Screen & Region Recording (wf-recorder / wl-screenrec / gpu-screen-recorder)
+    property bool recording: false
+    property int recordingSeconds: 0
+    property bool recordWithAudio: true
+    readonly property string recordingTimeText: {
+        const m = Math.floor(recordingSeconds / 60)
+        const s = recordingSeconds % 60
+        return (m < 10 ? "0" : "") + m + ":" + (s < 10 ? "0" : "") + s
+    }
+    readonly property string recScript: Quickshell.shellDir + "/services/screenrec.sh"
+
     // Weather
     property string weatherTemp: ""
     property string weatherDesc: ""
@@ -387,19 +398,37 @@ Singleton {
         }
     }
 
-    function cyclePowerProfile() {
-        if (!powerProfile) {
+    function setPowerProfile(profile) {
+        if (!profile) return
+        if (!powerProfile && (!powerProfiles || powerProfiles.length === 0)) {
             showOsd("performance", "Питание", 0.0, "Нужен power-profiles-daemon", false)
             return
         }
+        if (powerSetProc.running) return
+        powerSetProc.targetProfile = profile
+        powerSetProc.errBuf = ""
+        powerSetProc.command = ["powerprofilesctl", "set", profile]
+        powerSetProc.running = true
+    }
+
+    function cyclePowerProfile() {
         const avail = (powerProfiles && powerProfiles.length > 0) ? powerProfiles : ["power-saver", "balanced", "performance"]
         const idx = avail.indexOf(powerProfile)
-        const next = avail[(idx + 1) % avail.length]
-        if (powerSetProc.running) return
-        powerSetProc.targetProfile = next
-        powerSetProc.errBuf = ""
-        powerSetProc.command = ["powerprofilesctl", "set", next]
-        powerSetProc.running = true
+        setPowerProfile(avail[(idx + 1) % avail.length])
+    }
+
+    function startRecording(mode, withAudio) {
+        if (recording || recProc.running) return
+        quickSettingsOpen = false
+        quickSettingsSubmenu = ""
+        recProc.command = ["bash", recScript, "start", mode || "screen", (withAudio === false) ? "0" : "1"]
+        recProc.running = true
+    }
+
+    function stopRecording() {
+        if (recProc.running) return
+        recProc.command = ["bash", recScript, "stop"]
+        recProc.running = true
     }
 
     function switchKeyboardLayout() {
@@ -461,10 +490,9 @@ Singleton {
     }
 
     function refreshWeather() {
-        if (!weatherProc.running) {
-            weatherProc.command = ["bash", sysScript, "weather"]
-            weatherProc.running = true
-        }
+        weatherProc.running = false
+        weatherProc.command = ["bash", sysScript, "weather", ShellConfig.weatherCity || ""]
+        Qt.callLater(function() { weatherProc.running = true })
     }
 
     Timer {
@@ -494,12 +522,66 @@ Singleton {
         onTriggered: root.refreshAll()
     }
 
+    property int _weatherRetries: 0
+
+    Timer {
+        id: weatherRetryTimer
+        interval: 15000 // 15s retry when network wasn't ready on boot
+        repeat: false
+        onTriggered: {
+            if (root.weatherTemp === "" && root._weatherRetries < 8) {
+                root._weatherRetries += 1
+                root.refreshWeather()
+            }
+        }
+    }
+
     Timer {
         interval: 1800000 // 30 minutes
         running: true
         repeat: true
         triggeredOnStart: true
-        onTriggered: root.refreshWeather()
+        onTriggered: {
+            root._weatherRetries = 0
+            root.refreshWeather()
+        }
+    }
+
+    Timer {
+        id: recTickTimer
+        interval: 1000
+        running: root.recording
+        repeat: true
+        onTriggered: root.recordingSeconds += 1
+    }
+
+    Process {
+        id: recProc
+        stdout: SplitParser {
+            splitMarker: "\n"
+            onRead: function(line) {
+                const s = line.trim()
+                if (s.indexOf("STARTED:") === 0) {
+                    root.recordingSeconds = 0
+                    root.recording = true
+                    root.showOsd("screenshot", "Запись экрана", 1.0, "Идёт запись", false)
+                } else if (s.indexOf("STOPPED:") === 0) {
+                    root.recording = false
+                    const outPath = s.slice(8)
+                    const fn = outPath ? outPath.split("/").pop() : "Сохранено"
+                    root.showOsd("screenshot", "Запись сохранена", 1.0, fn, false)
+                } else if (s === "MISSING") {
+                    root.recording = false
+                    root.showOsd("screenshot", "Запись экрана", 0.0, "Установите wf-recorder", false)
+                } else if (s === "NO_SLURP") {
+                    root.recording = false
+                    root.showOsd("screenshot", "Запись области", 0.0, "Установите slurp", false)
+                } else if (s === "ERROR") {
+                    root.recording = false
+                    root.showOsd("screenshot", "Запись экрана", 0.0, "Ошибка запуска", false)
+                }
+            }
+        }
     }
 
     Timer {
@@ -609,8 +691,7 @@ Singleton {
     Process {
         id: layoutListProc
         stdout: SplitParser {
-            splitMarker: "
-"
+            splitMarker: "\n"
             onRead: function(line) {
                 const s = line.trim()
                 if (!s.startsWith("[")) return
@@ -707,6 +788,11 @@ Singleton {
                     if (d.sunset) root.weatherSunset = d.sunset
                     if (Array.isArray(d.forecast)) root.weatherForecast = d.forecast
                 } catch (e) {}
+            }
+        }
+        onExited: {
+            if (root.weatherTemp === "" && root._weatherRetries < 8) {
+                weatherRetryTimer.restart()
             }
         }
     }

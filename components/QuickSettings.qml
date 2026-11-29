@@ -50,6 +50,8 @@ Item {
     readonly property int targetHeight: {
         if (SystemState.quickSettingsSubmenu === "") return Math.max(140, Math.round(mainCol.implicitHeight + 32))
         if (SystemState.quickSettingsSubmenu === "power") return 260
+        if (SystemState.quickSettingsSubmenu === "powerprofile") return 296
+        if (SystemState.quickSettingsSubmenu === "record") return 266
         if (SystemState.quickSettingsSubmenu === "audio") return 430
         return 380
     }
@@ -78,6 +80,7 @@ Item {
         { id: "volume",     label: "Громкость",  defW: 4, defH: 1 },
         { id: "brightness", label: "Яркость",    defW: 4, defH: 1 },
         { id: "screenshot", label: "Снимок",     defW: 2, defH: 1 },
+        { id: "record",     label: "Запись",     defW: 2, defH: 1 },
         { id: "clipboard",  label: "Буфер",      defW: 1, defH: 1 },
         { id: "wallpaper",  label: "Обои",       defW: 1, defH: 1 }
     ]
@@ -302,6 +305,7 @@ Item {
                             if (tid === "dnd") return NotifState.dndEnabled
                             if (tid === "game") return SystemState.gameMode
                             if (tid === "awake") return SystemState.keepAwake
+                            if (tid === "record") return SystemState.recording
                             return false
                         }
 
@@ -317,6 +321,7 @@ Item {
                             if (tid === "volume") return (SystemState.muted || SystemState.volume === 0) ? "volume_mute" : (SystemState.volume < 45 ? "volume_low" : "volume_high")
                             if (tid === "brightness") return "brightness"
                             if (tid === "screenshot") return "screenshot"
+                            if (tid === "record") return "screenshot"
                             if (tid === "clipboard") return "clipboard"
                             return "palette"
                         }
@@ -333,6 +338,7 @@ Item {
                             if (tid === "volume") return "Громкость"
                             if (tid === "brightness") return "Яркость"
                             if (tid === "screenshot") return "Снимок"
+                            if (tid === "record") return "Запись"
                             if (tid === "clipboard") return "Буфер"
                             return "Обои"
                         }
@@ -341,7 +347,8 @@ Item {
                             if (tid === "wifi") return SystemState.ethernetConnected ? "Подкл." : (SystemState.wifiEnabled ? (SystemState.wifiSsid || "Вкл") : "Выкл")
                             if (tid === "bt") return SystemState.btEnabled ? (SystemState.btDevice || "Вкл") : "Выкл"
                             if (tid === "audio") return SystemState.muted ? "Выкл" : (SystemState.volume + "%")
-                            if (tid === "power") return SystemState.powerProfile === "performance" ? "Максимум" : (SystemState.powerProfile === "power-saver" ? "Экономия" : "Баланс")
+                            if (tid === "power") return SystemState.powerProfile === "performance" ? "Максимум" : (SystemState.powerProfile === "power-saver" ? "Эко" : "Баланс")
+                            if (tid === "record") return SystemState.recording ? ("● " + SystemState.recordingTimeText) : "Экран / область"
                             if (tid === "night") return SystemState.nightLight ? "4200K" : "Выкл"
                             if (tid === "dnd") return NotifState.dndEnabled ? "Вкл" : "Выкл"
                             if (tid === "game") return SystemState.gameMode ? "Вкл" : "Выкл"
@@ -349,7 +356,7 @@ Item {
                             return ""
                         }
 
-                        readonly property bool hasSubmenu: tid === "wifi" || tid === "bt" || tid === "audio"
+                        readonly property bool hasSubmenu: tid === "wifi" || tid === "bt" || tid === "audio" || tid === "power" || tid === "record"
 
                         readonly property color tileFill: {
                             if (isSlider) return MusicState.m3SurfaceContainerHigh
@@ -523,7 +530,7 @@ Item {
                                         color: subArrMa.containsMouse ? Qt.rgba(MusicState.m3OnSurface.r, MusicState.m3OnSurface.g, MusicState.m3OnSurface.b, 0.12) : "transparent"
                                         z: 5
                                         SysIcon { anchors.centerIn: parent; name: "chevron_right"; size: 14; color: tileWrap.tileFg }
-                                        MouseArea { id: subArrMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: SystemState.openSubmenu(tileWrap.tid) }
+                                        MouseArea { id: subArrMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: SystemState.openSubmenu(tileWrap.tid === "power" ? "powerprofile" : tileWrap.tid) }
                                     }
                                 }
 
@@ -551,13 +558,17 @@ Item {
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: function(mouse) {
                                         if (mouse.button === Qt.RightButton && tileWrap.hasSubmenu) {
-                                            SystemState.openSubmenu(tileWrap.tid)
+                                            SystemState.openSubmenu(tileWrap.tid === "power" ? "powerprofile" : tileWrap.tid)
                                             return
                                         }
                                         if (tileWrap.tid === "wifi") SystemState.toggleWifi()
                                         else if (tileWrap.tid === "bt") SystemState.toggleBluetooth()
                                         else if (tileWrap.tid === "audio") SystemState.openSubmenu("audio")
-                                        else if (tileWrap.tid === "power") SystemState.cyclePowerProfile()
+                                        else if (tileWrap.tid === "power") SystemState.openSubmenu("powerprofile")
+                                        else if (tileWrap.tid === "record") {
+                                            if (SystemState.recording) SystemState.stopRecording()
+                                            else SystemState.openSubmenu("record")
+                                        }
                                         else if (tileWrap.tid === "night") SystemState.toggleNightLight()
                                         else if (tileWrap.tid === "dnd") NotifState.dndEnabled = !NotifState.dndEnabled
                                         else if (tileWrap.tid === "game") SystemState.toggleGameMode()
@@ -728,13 +739,15 @@ Item {
                     Layout.fillWidth: true
                     text: SystemState.quickSettingsSubmenu === "wifi" ? "Сети Wi-Fi"
                         : (SystemState.quickSettingsSubmenu === "bt" ? "Устройства Bluetooth"
-                        : (SystemState.quickSettingsSubmenu === "power" ? "Питание и сеанс" : "Звук и микшер приложений"))
+                        : (SystemState.quickSettingsSubmenu === "power" ? "Питание и сеанс"
+                        : (SystemState.quickSettingsSubmenu === "powerprofile" ? "Режим питания"
+                        : (SystemState.quickSettingsSubmenu === "record" ? "Запись экрана" : "Звук и микшер приложений"))))
                     color: MusicState.m3OnSurface
                     font.family: MusicState.fontUi; font.pixelSize: 14; font.weight: Font.Bold
                 }
 
                 Rectangle {
-                    visible: SystemState.quickSettingsSubmenu !== "power"
+                    visible: SystemState.quickSettingsSubmenu !== "power" && SystemState.quickSettingsSubmenu !== "powerprofile" && SystemState.quickSettingsSubmenu !== "record"
                     Layout.preferredWidth: 32; Layout.preferredHeight: 32; radius: 16
                     color: refMa.containsMouse ? MusicState.m3SurfaceContainerHighest : MusicState.m3SurfaceContainerHigh
                     SysIcon { anchors.centerIn: parent; name: "refresh"; size: 15; color: MusicState.m3OnSurface }
@@ -742,6 +755,111 @@ Item {
                         id: refMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                         onClicked: { if (SystemState.quickSettingsSubmenu === "wifi") SystemState.refreshWifiList(true); else SystemState.openSubmenu(SystemState.quickSettingsSubmenu) }
                     }
+                }
+            }
+
+            // Power Profile Selector Submenu (Эко / Баланс / Производительность)
+            ColumnLayout {
+                visible: SystemState.quickSettingsSubmenu === "powerprofile"
+                Layout.fillWidth: true; Layout.fillHeight: true
+                spacing: 10
+
+                Repeater {
+                    model: [
+                        { id: "power-saver", title: "Эко",                desc: "Максимальная автономность и тишина",       icon: "battery" },
+                        { id: "balanced",    title: "Баланс",             desc: "Оптимальный баланс скорости и батареи",    icon: "sliders" },
+                        { id: "performance", title: "Производительность", desc: "Максимум мощности CPU и GPU",              icon: "performance" }
+                    ]
+                    delegate: Rectangle {
+                        required property var modelData
+                        readonly property bool isSel: SystemState.powerProfile === modelData.id
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 68
+                        radius: 20
+                        color: isSel ? MusicState.m3PrimaryContainer : (ppCardMa.containsMouse ? MusicState.m3SurfaceContainerHighest : MusicState.m3SurfaceContainerHigh)
+                        border.width: isSel ? 1.5 : 0
+                        border.color: MusicState.m3Primary
+                        Behavior on color { ColorAnimation { duration: 150 } }
+
+                        RowLayout {
+                            anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 16; spacing: 12
+
+                            Rectangle {
+                                Layout.preferredWidth: 38; Layout.preferredHeight: 38; radius: 19
+                                color: isSel ? MusicState.m3Primary : MusicState.m3SurfaceContainer
+                                SysIcon { anchors.centerIn: parent; name: modelData.icon; size: 18; color: isSel ? MusicState.m3OnPrimary : MusicState.m3OnSurface }
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true; spacing: 2
+                                Text { text: modelData.title; color: isSel ? MusicState.m3OnPrimaryContainer : MusicState.m3OnSurface; font.family: MusicState.fontUi; font.pixelSize: 13; font.weight: Font.Bold }
+                                Text { text: modelData.desc; color: isSel ? MusicState.m3OnPrimaryContainer : MusicState.m3OnSurfaceVariant; opacity: isSel ? 0.88 : 1.0; font.family: MusicState.fontUi; font.pixelSize: 10; elide: Text.ElideRight; Layout.fillWidth: true }
+                            }
+
+                            Text {
+                                visible: isSel
+                                text: "✓"
+                                color: MusicState.m3OnPrimaryContainer
+                                font.family: MusicState.fontUi; font.pixelSize: 16; font.weight: Font.Black
+                            }
+                        }
+
+                        MouseArea {
+                            id: ppCardMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                            onClicked: SystemState.setPowerProfile(modelData.id)
+                        }
+                    }
+                }
+            }
+
+            // Screen & Region Recording Submenu
+            ColumnLayout {
+                visible: SystemState.quickSettingsSubmenu === "record"
+                Layout.fillWidth: true; Layout.fillHeight: true
+                spacing: 10
+
+                RowLayout {
+                    Layout.fillWidth: true; Layout.fillHeight: true; spacing: 10
+
+                    Rectangle {
+                        Layout.fillWidth: true; Layout.fillHeight: true; radius: 20
+                        color: recScrMa.containsMouse ? MusicState.m3PrimaryContainer : MusicState.m3SurfaceContainerHigh
+                        Behavior on color { ColorAnimation { duration: 150 } }
+                        ColumnLayout {
+                            anchors.centerIn: parent; spacing: 6
+                            SysIcon { Layout.alignment: Qt.AlignHCenter; name: "screenshot"; size: 22; color: recScrMa.containsMouse ? MusicState.m3OnPrimaryContainer : MusicState.m3Primary }
+                            Text { Layout.alignment: Qt.AlignHCenter; text: "Весь экран"; color: recScrMa.containsMouse ? MusicState.m3OnPrimaryContainer : MusicState.m3OnSurface; font.family: MusicState.fontUi; font.pixelSize: 12; font.weight: Font.Bold }
+                        }
+                        MouseArea { id: recScrMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: SystemState.startRecording("screen", SystemState.recordWithAudio) }
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true; Layout.fillHeight: true; radius: 20
+                        color: recRegMa.containsMouse ? MusicState.m3PrimaryContainer : MusicState.m3SurfaceContainerHigh
+                        Behavior on color { ColorAnimation { duration: 150 } }
+                        ColumnLayout {
+                            anchors.centerIn: parent; spacing: 6
+                            SysIcon { Layout.alignment: Qt.AlignHCenter; name: "edit"; size: 22; color: recRegMa.containsMouse ? MusicState.m3OnPrimaryContainer : MusicState.m3Primary }
+                            Text { Layout.alignment: Qt.AlignHCenter; text: "Выбрать область"; color: recRegMa.containsMouse ? MusicState.m3OnPrimaryContainer : MusicState.m3OnSurface; font.family: MusicState.fontUi; font.pixelSize: 12; font.weight: Font.Bold }
+                        }
+                        MouseArea { id: recRegMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: SystemState.startRecording("region", SystemState.recordWithAudio) }
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true; Layout.preferredHeight: 48; radius: 18
+                    color: MusicState.m3SurfaceContainerHigh
+                    RowLayout {
+                        anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14; spacing: 10
+                        SysIcon { name: SystemState.recordWithAudio ? "volume_high" : "volume_mute"; size: 16; color: MusicState.m3OnSurface }
+                        Text { Layout.fillWidth: true; text: "Записывать звук системы"; color: MusicState.m3OnSurface; font.family: MusicState.fontUi; font.pixelSize: 12; font.weight: Font.Medium }
+                        Rectangle {
+                            Layout.preferredWidth: 42; Layout.preferredHeight: 24; radius: 12
+                            color: SystemState.recordWithAudio ? MusicState.m3Primary : MusicState.m3SurfaceContainer
+                            Rectangle { width: 18; height: 18; radius: 9; y: 3; x: SystemState.recordWithAudio ? 21 : 3; color: SystemState.recordWithAudio ? MusicState.m3OnPrimary : MusicState.m3OnSurfaceVariant; Behavior on x { M3Anim { duration: 200 } } }
+                        }
+                    }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: SystemState.recordWithAudio = !SystemState.recordWithAudio }
                 }
             }
 

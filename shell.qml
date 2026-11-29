@@ -47,9 +47,22 @@ ShellRoot {
         source: "components/LockScreen.qml"
     }
 
+    // Material 3 Expressive Screen-Share Picker (replaces default hyprland-share-picker)
+    Loader {
+        id: sharePickerLoader
+        active: SharePickerState.active === true
+        source: "components/SharePickerOverlay.qml"
+    }
+
     // Global IPC for Hyprland keybinds:
     //   quickshell ipc -c AruShell call screenshot open
     //   quickshell ipc -c AruShell call screenshot full
+    IpcHandler {
+        target: "sharepicker"
+        function open(reqPath: string, resPath: string): void { SharePickerState.openRequest(reqPath, resPath) }
+        function cancel(): void { SharePickerState.cancel() }
+    }
+
     IpcHandler {
         target: "screenshot"
         function open(): void { ScreenshotState.open("region") }
@@ -458,12 +471,14 @@ ShellRoot {
                 id: dockInputZone
                 anchors {
                     bottom: parent.bottom
-                    left: parent.left
-                    right: parent.right
+                    horizontalCenter: parent.horizontalCenter
                 }
+                width: (MusicState.searchOpen || MusicState.platformMenuOpen)
+                    ? parent.width
+                    : Math.max(240, dockItem.width + 24)
                 height: (MusicState.searchOpen || MusicState.platformMenuOpen)
                     ? parent.height
-                    : (dockWin.dockVisible ? 98 : 8)
+                    : (dockWin.dockVisible ? (dockItem.height + 24) : 8)
 
                 HoverHandler {
                     id: dockHover

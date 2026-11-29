@@ -168,6 +168,7 @@ Item {
         RowLayout {
             id: compactRow
             anchors.centerIn: parent
+            z: 5
             spacing: 10
             opacity: (!root.isExpanded && !root.isToast) ? 1.0 : 0.0
             visible: opacity > 0.01
@@ -228,6 +229,59 @@ Item {
                 font.pixelSize: 12
                 font.weight: Font.Bold
                 Layout.alignment: Qt.AlignVCenter
+            }
+
+            // Live Screen Recording Indicator + One-Click Stop Pill
+            Rectangle {
+                visible: SystemState.recording
+                Layout.alignment: Qt.AlignVCenter
+                Layout.preferredHeight: 24
+                Layout.preferredWidth: recPillRow.implicitWidth + 14
+                radius: 12
+                color: recStopMa.containsMouse ? MusicState.m3Error : MusicState.m3ErrorContainer
+                Behavior on color { ColorAnimation { duration: 140 } }
+
+                Row {
+                    id: recPillRow
+                    anchors.centerIn: parent
+                    spacing: 6
+
+                    Rectangle {
+                        id: recDot
+                        width: 8; height: 8; radius: 4
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: recStopMa.containsMouse ? MusicState.m3OnError : MusicState.m3Error
+                        SequentialAnimation on opacity {
+                            running: SystemState.recording && !root.isExpanded && !root.isToast
+                            loops: Animation.Infinite
+                            NumberAnimation { to: 0.25; duration: 600; easing.type: Easing.InOutSine }
+                            NumberAnimation { to: 1.0;  duration: 600; easing.type: Easing.InOutSine }
+                        }
+                    }
+
+                    Text {
+                        text: SystemState.recordingTimeText
+                        color: recStopMa.containsMouse ? MusicState.m3OnError : MusicState.m3OnErrorContainer
+                        font.family: MusicState.fontUi
+                        font.pixelSize: 11
+                        font.weight: Font.Bold
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+
+                    Rectangle {
+                        width: 8; height: 8; radius: 2
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: recStopMa.containsMouse ? MusicState.m3OnError : MusicState.m3OnErrorContainer
+                    }
+                }
+
+                MouseArea {
+                    id: recStopMa
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: SystemState.stopRecording()
+                }
             }
 
             // GPU-accelerated Equalizer Bars

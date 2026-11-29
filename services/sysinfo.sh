@@ -341,48 +341,8 @@ PYEOF
     ;;
 
   weather)
-    curl -sf --max-time 6 "https://wttr.in/?format=j1&lang=ru" 2>/dev/null | python3 -c '
-import sys, json
-try:
-    d = json.load(sys.stdin)
-    cc = (d.get("current_condition") or [{}])[0]
-    area = (d.get("nearest_area") or [{}])[0]
-    city = ((area.get("areaName") or [{}])[0]).get("value", "")
-    desc_ru = ((cc.get("lang_ru") or [{}])[0]).get("value", "")
-    desc_en = ((cc.get("weatherDesc") or [{}])[0]).get("value", "")
-    temp = cc.get("temp_C", "")
-    feels = cc.get("FeelsLikeC", "")
-    hum = cc.get("humidity", "")
-    wind = cc.get("windspeedKmph", "")
-    w_days = d.get("weather") or []
-    astro = ((w_days[0].get("astronomy") or [{}])[0]) if w_days else {}
-    sunrise = astro.get("sunrise", "")
-    sunset = astro.get("sunset", "")
-    forecast = []
-    for idx, wd in enumerate(w_days[:3]):
-        h_list = wd.get("hourly") or []
-        mid = h_list[len(h_list)//2] if h_list else {}
-        wdesc = ((mid.get("lang_ru") or [{}])[0]).get("value", "") or ((mid.get("weatherDesc") or [{}])[0]).get("value", "")
-        forecast.append({
-            "date": "Сегодня" if idx == 0 else ("Завтра" if idx == 1 else wd.get("date", "")[5:]),
-            "min": (wd.get("mintempC", "") + "°") if wd.get("mintempC", "") != "" else "",
-            "max": (wd.get("maxtempC", "") + "°") if wd.get("maxtempC", "") != "" else "",
-            "desc": wdesc
-        })
-    print(json.dumps({
-        "temp": (temp + "°C") if temp != "" else "",
-        "feels": (feels + "°C") if feels != "" else "",
-        "desc": desc_ru or desc_en,
-        "city": city,
-        "humidity": (hum + "%") if hum != "" else "",
-        "wind": (wind + " км/ч") if wind != "" else "",
-        "sunrise": sunrise,
-        "sunset": sunset,
-        "forecast": forecast
-    }, ensure_ascii=False))
-except Exception:
-    print("{}")
-'
+    SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    python3 "${SCRIPT_DIR}/weather.py" "${2:-}" 2>/dev/null || echo "{}"
     ;;
 
   switch-layout)

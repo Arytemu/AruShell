@@ -183,7 +183,7 @@ rm -rf "${TARGET_DIR}/shaders" \
        "${TARGET_DIR}/components/GlassSurface.qml"
 
 cp -r "${SCRIPT_DIR}/." "${TARGET_DIR}/"
-chmod +x "${TARGET_DIR}/services/backend.py" "${TARGET_DIR}/services/extract_color.py" "${TARGET_DIR}/services/kitty_autofont.py" "${TARGET_DIR}/services/websearch.py" "${TARGET_DIR}/services/clip_preview.py" "${TARGET_DIR}/services/theme_sync.py" "${TARGET_DIR}/services/hypr_anims.py" "${TARGET_DIR}/services/audio_mixer.py" "${TARGET_DIR}/services/smart_lock.sh" "${TARGET_DIR}/services/sysinfo.sh" "${TARGET_DIR}/services/screenshot.sh"
+chmod +x "${TARGET_DIR}/services/backend.py" "${TARGET_DIR}/services/extract_color.py" "${TARGET_DIR}/services/kitty_autofont.py" "${TARGET_DIR}/services/websearch.py" "${TARGET_DIR}/services/clip_preview.py" "${TARGET_DIR}/services/theme_sync.py" "${TARGET_DIR}/services/weather.py" "${TARGET_DIR}/services/sddm_sync.py" "${TARGET_DIR}/services/wall_scan.py" "${TARGET_DIR}/services/screenrec.sh" "${TARGET_DIR}/services/share_picker.sh" "${TARGET_DIR}/services/hypr_anims.py" "${TARGET_DIR}/services/audio_mixer.py" "${TARGET_DIR}/services/smart_lock.sh" "${TARGET_DIR}/services/sysinfo.sh" "${TARGET_DIR}/services/screenshot.sh"
          "${TARGET_DIR}/services/extract_color.py" \
          "${TARGET_DIR}/services/sysinfo.sh" \
          "${TARGET_DIR}/services/screenshot.sh" \
@@ -316,7 +316,9 @@ hl.bind("SUPER + SUPER_L", hl.dsp.exec_cmd("quickshell ipc -c AruShell call laun
 hl.bind("SUPER + V", hl.dsp.exec_cmd("quickshell ipc -c AruShell call clipboard toggle"))
 hl.bind("SUPER + W", hl.dsp.exec_cmd("quickshell ipc -c AruShell call wallpaper toggle"))
 hl.bind("SUPER + L", hl.dsp.exec_cmd("quickshell ipc -c AruShell call lock lock"))
+pcall(function() hl.unbind("SUPER + SHIFT + code:39") end)
 hl.bind("SUPER + SHIFT + S", hl.dsp.exec_cmd("quickshell ipc -c AruShell call screenshot open"))
+hl.bind("SUPER + SHIFT + code:39", hl.dsp.exec_cmd("quickshell ipc -c AruShell call screenshot open"))
 hl.bind("Print", hl.dsp.exec_cmd("quickshell ipc -c AruShell call screenshot open"))
 hl.bind("SHIFT + Print", hl.dsp.exec_cmd("quickshell ipc -c AruShell call screenshot full"))
 hl.window_rule({ name = "arushell-screenshot-editor-float", match = { class = "^(com\\\\.gabm\\\\.satty|satty|swappy)$" }, float = true, center = true })
@@ -393,6 +395,19 @@ if command -v cliphist >/dev/null 2>&1 && command -v wl-paste >/dev/null 2>&1; t
         nohup wl-paste --watch cliphist store >/dev/null 2>&1 &
     fi
 fi
+
+# Configure Material You AruShell Screen-Share Picker for xdg-desktop-portal-hyprland
+mkdir -p "${HOME}/.config/hypr"
+cat > "${HOME}/.config/hypr/xdph.conf" <<XDPH_EOF
+screencopy {
+    custom_picker_binary = ${TARGET_DIR}/services/share_picker.sh
+    cursor_mode = 2
+}
+XDPH_EOF
+if command -v systemctl >/dev/null 2>&1; then
+    systemctl --user restart xdg-desktop-portal-hyprland.service 2>/dev/null || true
+fi
+echo "  [OK] Подключён Material You выборщик демонстрации экрана (xdph.conf)"
 
 rm -rf "${HOME}/.cache/quickshell/qmlcache" 2>/dev/null || true
 if command -v quickshell >/dev/null 2>&1; then

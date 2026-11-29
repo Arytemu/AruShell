@@ -6,10 +6,11 @@ import Quickshell.Widgets
 import "../services"
 
 /**
- * Material 3 Expressive Wallpaper Carousel (SUPER + W):
- * - Smooth cover-flow horizontal carousel of local wallpapers
- * - Keyboard navigation (Left/Right/Enter/Esc), mouse wheel, click to preview & apply
- * - Random wallpaper button & live rescan
+ * Fullscreen 3D-Skewed Parallelogram Wallpaper Carousel (inspired by motor-dev/wallpaperCarousel / ilyamiro):
+ * - Skewed parallelogram frames (-0.35 shear) with counter-skewed un-distorted wallpaper images inside
+ * - Smooth falloff scale/opacity + 1.6x confirm zoom-out burst
+ * - Keyboard: Left/Right, H/L, A/D, Home/End, Ctrl+F (search), Enter (apply), Esc (close)
+ * - Mouse wheel & click to pick; folder management lives cleanly in SettingsWindow
  */
 PanelWindow {
     id: wpWin
@@ -27,464 +28,722 @@ PanelWindow {
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
 
-    property bool folderBarOpen: false
+    property bool shown: false
+    property bool searchVisible: false
+    property string searchText: ""
+    property int confirmingIndex: -1
+
+    readonly property int itemWidth: 300
+    readonly property int itemHeight: 420
+    readonly property real skewFactor: -0.35
+    readonly property int borderWidth: 3
+
+    // Filtered list (folder + Ctrl+F filename search)
+    readonly property var displayWallpapers: {
+        const base = WallpaperState.filteredWallpapers || []
+        const q = searchText.trim().toLowerCase()
+        if (!q) return base
+        const out = []
+        for (let i = 0; i < base.length; i++) {
+            const wp = base[i]
+            if (String(wp.name || "").toLowerCase().indexOf(q) !== -1 ||
+                String(wp.folder || "").toLowerCase().indexOf(q) !== -1) {
+                out.push(wp)
+            }
+        }
+        return out
+    }
+
+    Timer {
+        id: confirmTimer
+        interval: 260
+        repeat: false
+        property string pendingPath: ""
+        property string pendingName: ""
+        onTriggered: {
+            wpWin.confirmingIndex = -1
+            if (pendingPath !== "") {
+                ShellConfig.wallpaperPath = pendingPath
+                WallpaperState._initialPath = pendingPath
+                ShellConfig.save()
+                WallpaperState.extractWallpaperColor(pendingPath)
+                WallpaperState.syncSddm(pendingPath)
+                SystemState.showOsd("palette", "Обои", 1.0, pendingName || "Применено", false)
+            }
+            WallpaperState.open = false
+        }
+    }
+
+    property double _lastWheelMs: 0
+    property bool _userNavigated: false
+    property string _prevBgPath: ShellConfig.wallpaperPath || ""
+    property string _curBgPath: ShellConfig.wallpaperPath || ""
+    property real expandT: 1.0
+
+    property bool _pendingExpand: false
+
+    NumberAnimation {
+        id: expandAnim
+        target: wpWin
+        property: "expandT"
+        from: 0.0
+        to: 1.0
+        duration: 560
+        easing.type: Easing.OutCubic
+        onFinished: {
+            if (wpWin._curBgPath !== "" && ShellConfig.wallpaperPath !== wpWin._curBgPath) {
+                ShellConfig.wallpaperPath = wpWin._curBgPath
+            }
+        }
+    }
+
+    function stepWheel(deltaY) {
+        const list = wpWin.displayWallpapers
+        if (list.length === 0 || wpWin.confirmingIndex >= 0 || deltaY === 0) return
+        const now = Date.now()
+        if (now - _lastWheelMs < 75) return
+        _lastWheelMs = now
+        const step = deltaY > 0 ? -1 : 1
+        wpWin._userNavigated = true
+        listView.currentIndex = (listView.currentIndex + step + list.length) % list.length
+    }
+
+    function applyCurrentLive(idx) {
+        const list = wpWin.displayWallpapers
+        if (idx < 0 || idx >= list.length) return
+        const wp = list[idx]
+        if (!wp || !wp.path) return
+        if (wpWin._curBgPath !== wp.path) {
+            wpWin._prevBgPath = wpWin._curBgPath || ShellConfig.wallpaperPath || ""
+            expandAnim.stop()
+            wpWin.expandT = 0.0
+            wpWin._pendingExpand = true
+            wpWin._curBgPath = wp.path
+            WallpaperState.extractWallpaperColor(wp.path)
+            // If Qt already had this wallpaper decoded in cache, start immediately
+            if (expandingImg.status === Image.Ready) {
+                wpWin._pendingExpand = false
+                expandAnim.restart()
+            }
+        }
+        autoSaveTimer.pendingPath = wp.path
+        autoSaveTimer.restart()
+    }
+
+    Timer {
+        id: autoSaveTimer
+        interval: 620
+        repeat: false
+        property string pendingPath: ""
+        onTriggered: {
+            if (pendingPath !== "" && wpWin._curBgPath === pendingPath) {
+                ShellConfig.wallpaperPath = pendingPath
+                WallpaperState._initialPath = pendingPath
+                ShellConfig.save()
+                WallpaperState.syncSddm(pendingPath)
+            }
+        }
+    }
+
+    Timer {
+        id: closeTimer
+        interval: 160
+        repeat: false
+        onTriggered: {
+            const finalPath = wpWin._curBgPath || ShellConfig.wallpaperPath
+            if (wpWin._userNavigated && finalPath !== "") {
+                ShellConfig.wallpaperPath = finalPath
+                WallpaperState._initialPath = finalPath
+                ShellConfig.save()
+                WallpaperState.syncSddm(finalPath)
+            }
+            WallpaperState.open = false
+        }
+    }
+
+    function requestCancel() {
+        if (confirmingIndex >= 0 || closeTimer.running) return
+        wpWin.shown = false
+        closeTimer.restart()
+    }
+
+    function confirmPick(idx) {
+        if (confirmingIndex >= 0) return
+        const list = wpWin.displayWallpapers
+        if (idx < 0 || idx >= list.length) return
+        const wp = list[idx]
+        if (!wp || !wp.path) return
+        wpWin.confirmingIndex = idx
+        confirmTimer.pendingPath = wp.path
+        confirmTimer.pendingName = wp.name || ""
+        confirmTimer.restart()
+    }
+
+    function syncHighlight() {
+        const list = wpWin.displayWallpapers
+        if (list.length === 0) return
+        const cur = ShellConfig.wallpaperPath || ""
+        let target = 0
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].path === cur) {
+                target = i
+                break
+            }
+        }
+        listView.currentIndex = target
+        listView.positionViewAtIndex(target, ListView.Center)
+    }
 
     Item {
         id: rootItem
         anchors.fill: parent
         focus: true
+
+        opacity: wpWin.shown ? 1.0 : 0.0
+        Behavior on opacity { NumberAnimation { duration: wpWin.shown ? 180 : 140; easing.type: Easing.OutCubic } }
+
         Component.onCompleted: {
             forceActiveFocus()
-            if (WallpaperState.wallpapers.length > 0) {
-                carousel.currentIndex = WallpaperState.currentIndex
+            wpWin.syncHighlight()
+            Qt.callLater(function() { wpWin.shown = true })
+        }
+
+        Connections {
+            target: WallpaperState
+            function onSelectedFolderChanged() {
+                wpWin.syncHighlight()
+            }
+            function onWallpapersChanged() {
+                wpWin.syncHighlight()
             }
         }
 
         Keys.onPressed: function(event) {
+            const list = wpWin.displayWallpapers
+            if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_F) {
+                wpWin.searchVisible = true
+                searchInput.forceActiveFocus()
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_Slash && !wpWin.searchVisible) {
+                wpWin.searchVisible = true
+                searchInput.forceActiveFocus()
+                event.accepted = true
+                return
+            }
             if (event.key === Qt.Key_Escape) {
-                WallpaperState.open = false
-                event.accepted = true
-            } else if (event.key === Qt.Key_Left || event.key === Qt.Key_A) {
-                if (WallpaperState.wallpapers.length > 0) {
-                    carousel.currentIndex = (carousel.currentIndex - 1 + WallpaperState.wallpapers.length) % WallpaperState.wallpapers.length
-                    WallpaperState.selectIndex(carousel.currentIndex)
+                if (wpWin.searchVisible) {
+                    if (wpWin.searchText !== "") {
+                        wpWin.searchText = ""
+                        searchInput.text = ""
+                    } else {
+                        wpWin.searchVisible = false
+                        rootItem.forceActiveFocus()
+                    }
+                } else {
+                    wpWin.requestCancel()
                 }
                 event.accepted = true
-            } else if (event.key === Qt.Key_Right || event.key === Qt.Key_D) {
-                if (WallpaperState.wallpapers.length > 0) {
-                    carousel.currentIndex = (carousel.currentIndex + 1) % WallpaperState.wallpapers.length
-                    WallpaperState.selectIndex(carousel.currentIndex)
+            } else if (event.key === Qt.Key_Left || event.key === Qt.Key_H || event.key === Qt.Key_A) {
+                if (list.length > 0) {
+                    wpWin._userNavigated = true
+                    listView.currentIndex = (listView.currentIndex - 1 + list.length) % list.length
                 }
+                event.accepted = true
+            } else if (event.key === Qt.Key_Right || event.key === Qt.Key_L || event.key === Qt.Key_D) {
+                if (list.length > 0) {
+                    wpWin._userNavigated = true
+                    listView.currentIndex = (listView.currentIndex + 1) % list.length
+                }
+                event.accepted = true
+            } else if (event.key === Qt.Key_Home) {
+                if (list.length > 0) { wpWin._userNavigated = true; listView.currentIndex = 0 }
+                event.accepted = true
+            } else if (event.key === Qt.Key_End) {
+                if (list.length > 0) { wpWin._userNavigated = true; listView.currentIndex = list.length - 1 }
                 event.accepted = true
             } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                WallpaperState.selectIndex(carousel.currentIndex)
-                WallpaperState.open = false
+                wpWin.confirmPick(listView.currentIndex)
                 event.accepted = true
             }
         }
 
-        // Click dimmed backdrop to close
-        Rectangle {
+        // Layer 0: Previous wallpaper stays steady underneath during expansion
+        Image {
             anchors.fill: parent
-            color: Qt.rgba(0, 0, 0, 0.45)
-            MouseArea {
-                anchors.fill: parent
-                onClicked: WallpaperState.open = false
+            visible: wpWin._prevBgPath !== "" && wpWin._userNavigated
+            source: wpWin._prevBgPath !== "" ? ("file://" + WallpaperState.thumbForPath(wpWin._prevBgPath)) : ""
+            sourceSize: Qt.size(Math.max(1280, Math.round(parent.width)), Math.max(720, Math.round(parent.height)))
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            smooth: true
+            z: 0
+        }
+
+        // Layer 1: New wallpaper expands directly out of the center parallelogram over the old wallpaper!
+        ClippingRectangle {
+            id: expandingBg
+            visible: wpWin._curBgPath !== "" && wpWin._userNavigated && expandingImg.status === Image.Ready
+            anchors.centerIn: parent
+            z: 1
+            color: "transparent"
+            border.width: wpWin.expandT < 0.96 ? 2 : 0
+            border.color: MusicState.m3Primary
+
+            readonly property real startW: wpWin.itemWidth * 1.10
+            readonly property real startH: wpWin.itemHeight * 1.10
+            readonly property real curSkew: wpWin.skewFactor * (1.0 - wpWin.expandT)
+
+            width: startW + (rootItem.width + 80 - startW) * wpWin.expandT
+            height: startH + (rootItem.height + 40 - startH) * wpWin.expandT
+            radius: Math.round(14 * (1.0 - wpWin.expandT))
+
+            transform: Matrix4x4 {
+                property real s: expandingBg.curSkew
+                matrix: Qt.matrix4x4(
+                    1, s, 0, -s * expandingBg.height / 2,
+                    0, 1, 0, 0,
+                    0, 0, 1, 0,
+                    0, 0, 0, 1
+                )
+            }
+
+            Image {
+                id: expandingImg
+                anchors.centerIn: parent
+                width: rootItem.width + Math.abs(expandingBg.curSkew) * rootItem.height * 2 + 40
+                height: rootItem.height + 40
+                source: wpWin._curBgPath !== "" ? ("file://" + WallpaperState.thumbForPath(wpWin._curBgPath)) : ""
+                sourceSize: Qt.size(Math.min(1920, Math.max(1280, Math.round(rootItem.width))), Math.min(1080, Math.max(720, Math.round(rootItem.height))))
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                cache: true
+                smooth: true
+                onStatusChanged: {
+                    if (status === Image.Ready && wpWin._pendingExpand) {
+                        wpWin._pendingExpand = false
+                        expandAnim.restart()
+                    }
+                }
+
+                transform: Matrix4x4 {
+                    property real s: -expandingBg.curSkew
+                    matrix: Qt.matrix4x4(
+                        1, s, 0, -s * expandingImg.height / 2,
+                        0, 1, 0, 0,
+                        0, 0, 1, 0,
+                        0, 0, 0, 1
+                    )
+                }
             }
         }
 
-        // Floating Material You Carousel Container
+        // Fullscreen semi-transparent scrim (lets you see live expanding wallpaper preview cleanly!)
         Rectangle {
-            id: dockCard
+            anchors.fill: parent
+            z: 2
+            color: Qt.rgba(0, 0, 0, 0.48)
+            MouseArea {
+                anchors.fill: parent
+                onClicked: wpWin.requestCancel()
+                onWheel: function(wheel) {
+                    wpWin.stepWheel(wheel.angleDelta.y)
+                    wheel.accepted = true
+                }
+            }
+        }
+
+        // Top Subtle Folder Filter Bar (shown when multiple folders exist)
+        Flickable {
+            visible: WallpaperState.folders.length > 2 && wpWin.confirmingIndex < 0
+            anchors {
+                top: parent.top
+                horizontalCenter: parent.horizontalCenter
+                topMargin: 32
+            }
+            width: Math.min(parent.width - 96, topFolderRow.implicitWidth)
+            height: 34
+            contentWidth: topFolderRow.implicitWidth
+            contentHeight: 34
+            clip: true
+            z: 30
+            boundsBehavior: Flickable.StopAtBounds
+
+            Row {
+                id: topFolderRow
+                spacing: 8
+                height: 34
+
+                Repeater {
+                    model: WallpaperState.folders
+                    delegate: Rectangle {
+                        required property var modelData
+                        readonly property bool isSel: WallpaperState.selectedFolder === modelData.name
+                        height: 32
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: tfTxt.implicitWidth + 24
+                        radius: 16
+                        color: isSel
+                            ? MusicState.m3Primary
+                            : (tfMa.containsMouse ? MusicState.m3SurfaceContainerHighest : Qt.rgba(MusicState.m3SurfaceContainer.r, MusicState.m3SurfaceContainer.g, MusicState.m3SurfaceContainer.b, 0.86))
+                        border.width: 1
+                        border.color: isSel ? MusicState.m3Primary : MusicState.m3OutlineVariant
+                        Behavior on color { ColorAnimation { duration: 140 } }
+
+                        Text {
+                            id: tfTxt
+                            anchors.centerIn: parent
+                            text: modelData.label + "  " + modelData.count
+                            color: isSel ? MusicState.m3OnPrimary : MusicState.m3OnSurface
+                            font.family: MusicState.fontUi
+                            font.pixelSize: 11
+                            font.weight: isSel ? Font.Bold : Font.Medium
+                        }
+
+                        MouseArea {
+                            id: tfMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: WallpaperState.setFolder(modelData.name)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Fullscreen 3D-Skewed Parallelogram Carousel
+        ListView {
+            id: listView
+            anchors.fill: parent
+            z: 10
+            orientation: ListView.Horizontal
+            spacing: 28
+            clip: false
+            interactive: false
+            highlightRangeMode: ListView.StrictlyEnforceRange
+            preferredHighlightBegin: (width - wpWin.itemWidth) / 2
+            preferredHighlightEnd: (width + wpWin.itemWidth) / 2
+            highlightMoveDuration: 320
+            model: wpWin.displayWallpapers
+            onCurrentIndexChanged: {
+                if (wpWin.shown && wpWin._userNavigated && wpWin.confirmingIndex < 0) {
+                    wpWin.applyCurrentLive(currentIndex)
+                }
+            }
+
+            delegate: Item {
+                id: delegateRoot
+                width: wpWin.itemWidth
+                height: wpWin.itemHeight
+                anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+
+                required property var modelData
+                required property int index
+
+                readonly property bool isCurrent: ListView.isCurrentItem
+                readonly property int distFromCenter: Math.abs(index - listView.currentIndex)
+                readonly property real falloff: 1.0 / (1.0 + distFromCenter * distFromCenter)
+
+                z: wpWin.confirmingIndex === index ? 100 : (isCurrent ? 10 : Math.max(1, 10 - distFromCenter))
+
+                MouseArea {
+                    id: delegateMouseArea
+                    x: wpWin.skewFactor * wpWin.itemHeight / 2
+                    width: parent.width
+                    height: parent.height
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        if (delegateRoot.isCurrent) {
+                            wpWin.confirmPick(delegateRoot.index)
+                        } else {
+                            wpWin._userNavigated = true
+                            listView.currentIndex = delegateRoot.index
+                        }
+                    }
+                    onWheel: function(wheel) {
+                        wpWin.stepWheel(wheel.angleDelta.y)
+                        wheel.accepted = true
+                    }
+                }
+
+                Item {
+                    anchors.centerIn: parent
+                    width: wpWin.itemWidth
+                    height: wpWin.itemHeight
+
+                    readonly property bool isConfirmed: wpWin.confirmingIndex === delegateRoot.index
+                    readonly property bool isOtherConfirming: wpWin.confirmingIndex >= 0 && !isConfirmed
+                    readonly property bool isHovered: delegateMouseArea.containsMouse && wpWin.confirmingIndex < 0
+                    readonly property real baseScale: 0.76
+                    readonly property real scaleRange: 0.34 // 0.76 .. 1.10
+
+                    scale: isConfirmed
+                        ? 1.55
+                        : isOtherConfirming
+                            ? (baseScale + scaleRange * delegateRoot.falloff) * 0.82
+                            : isHovered
+                                ? baseScale + (scaleRange + 0.08) * delegateRoot.falloff
+                                : baseScale + scaleRange * delegateRoot.falloff
+
+                    opacity: isConfirmed
+                        ? 0.0
+                        : isOtherConfirming
+                            ? 0.0
+                            : isHovered
+                                ? Math.min(1.0, 0.25 + 0.85 * delegateRoot.falloff)
+                                : 0.14 + 0.86 * delegateRoot.falloff
+
+                    Behavior on scale {
+                        NumberAnimation { duration: 280; easing.type: Easing.OutBack; easing.overshoot: 1.05 }
+                    }
+                    Behavior on opacity {
+                        NumberAnimation { duration: 240; easing.type: Easing.OutCubic }
+                    }
+
+                    // Signature parallelogram 3D-skew transform
+                    transform: Matrix4x4 {
+                        property real s: wpWin.skewFactor
+                        matrix: Qt.matrix4x4(
+                            1, s, 0, 0,
+                            0, 1, 0, 0,
+                            0, 0, 1, 0,
+                            0, 0, 0, 1
+                        )
+                    }
+
+                    // Outer frame border (highlighted in M3 primary)
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 14
+                        color: delegateRoot.isCurrent ? MusicState.m3Primary : Qt.rgba(1, 1, 1, 0.14)
+                        Behavior on color { ColorAnimation { duration: 180 } }
+
+                        ClippingRectangle {
+                            anchors.fill: parent
+                            anchors.margins: delegateRoot.isCurrent ? wpWin.borderWidth : 1
+                            radius: delegateRoot.isCurrent ? 11 : 13
+                            color: "#0A0B0E"
+
+                            // Counter-skewed wallpaper image centered around mid-height (zero black corner gaps!)
+                            Image {
+                                id: cardImg
+                                anchors.centerIn: parent
+                                width: parent.width + Math.abs(wpWin.skewFactor) * parent.height * 2 + 24
+                                height: parent.height + 12
+                                source: "file://" + (delegateRoot.modelData.thumb || delegateRoot.modelData.path)
+                                sourceSize: Qt.size(720, 520)
+                                fillMode: Image.PreserveAspectCrop
+                                asynchronous: true
+                                smooth: true
+
+                                transform: Matrix4x4 {
+                                    property real s: -wpWin.skewFactor
+                                    matrix: Qt.matrix4x4(
+                                        1, s, 0, -s * cardImg.height / 2,
+                                        0, 1, 0, 0,
+                                        0, 0, 1, 0,
+                                        0, 0, 0, 1
+                                    )
+                                }
+                            }
+
+                            // Subtle VIDEO / GIF badge on animated wallpaper cards
+                            Rectangle {
+                                visible: delegateRoot.modelData.mediaType === "video" || delegateRoot.modelData.mediaType === "gif"
+                                anchors {
+                                    top: parent.top
+                                    right: parent.right
+                                    topMargin: 10
+                                    rightMargin: 10
+                                }
+                                height: 22
+                                width: mediaTagTxt.implicitWidth + 14
+                                radius: 11
+                                color: Qt.rgba(0, 0, 0, 0.68)
+                                border.width: 1
+                                border.color: MusicState.m3Primary
+                                Text {
+                                    id: mediaTagTxt
+                                    anchors.centerIn: parent
+                                    text: delegateRoot.modelData.mediaType === "video" ? "▶ VIDEO" : "GIF"
+                                    color: "#FFFFFF"
+                                    font.family: MusicState.fontUi
+                                    font.pixelSize: 10
+                                    font.weight: Font.Bold
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Empty state
+        ColumnLayout {
+            anchors.centerIn: parent
+            visible: wpWin.displayWallpapers.length === 0 && !WallpaperState.scanning
+            spacing: 10
+            z: 20
+
+            Text {
+                Layout.alignment: Qt.AlignHCenter
+                text: wpWin.searchText !== "" ? "Ничего не найдено по запросу «" + wpWin.searchText + "»" : "Обои не найдены"
+                color: "#FFFFFF"
+                font.family: MusicState.fontUi
+                font.pixelSize: 18
+                font.weight: Font.Bold
+            }
+            Text {
+                Layout.alignment: Qt.AlignHCenter
+                text: "Добавьте папки с обоями в Настройки → Внешний вид → Папки с обоями"
+                color: "#BBBBBB"
+                font.family: MusicState.fontUi
+                font.pixelSize: 12
+            }
+        }
+
+        // Bottom Minimal Info + Ctrl+F Search Bar
+        ColumnLayout {
+            visible: wpWin.confirmingIndex < 0
             anchors {
                 bottom: parent.bottom
                 horizontalCenter: parent.horizontalCenter
-                bottomMargin: 42
+                bottomMargin: 34
             }
-            width: Math.min(parent.width - 80, 1120)
-            height: wpWin.folderBarOpen ? 416 : 336
-            Behavior on height { M3Anim { duration: 280 } }
-            radius: 32
-            color: MusicState.m3SurfaceContainer
-            clip: true
+            spacing: 10
+            z: 30
 
-            MouseArea { anchors.fill: parent }
+            // Floating Ctrl+F Search Pill
+            Rectangle {
+                visible: wpWin.searchVisible
+                Layout.alignment: Qt.AlignHCenter
+                Layout.preferredWidth: 340
+                Layout.preferredHeight: 40
+                radius: 20
+                color: MusicState.m3SurfaceContainer
+                border.width: 1.5
+                border.color: searchInput.activeFocus ? MusicState.m3Primary : MusicState.m3OutlineVariant
 
-            WheelHandler {
-                onWheel: function(event) {
-                    if (WallpaperState.wallpapers.length === 0) return
-                    const step = event.angleDelta.y > 0 ? -1 : 1
-                    carousel.currentIndex = (carousel.currentIndex + step + WallpaperState.wallpapers.length) % WallpaperState.wallpapers.length
-                    WallpaperState.selectIndex(carousel.currentIndex)
-                }
-            }
-
-            ColumnLayout {
-                anchors.fill: parent
-                anchors.margins: 20
-                spacing: 14
-
-                // Header Row
                 RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 10
-
-                    Item {
-                        Layout.preferredWidth: 32
-                        Layout.preferredHeight: 32
-                        M3Shape {
-                            anchors.fill: parent
-                            shape: "cookie6"
-                            fillColor: MusicState.m3PrimaryContainer
-                        }
-                        SysIcon {
-                            anchors.centerIn: parent
-                            name: "palette"
-                            size: 15
-                            color: MusicState.m3OnPrimaryContainer
-                        }
-                    }
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 0
-                        Text {
-                            text: "Обои рабочего стола"
-                            color: MusicState.m3OnSurface
-                            font.family: MusicState.fontUi
-                            font.pixelSize: 15
-                            font.weight: Font.Bold
-                        }
-                        Text {
-                            text: WallpaperState.wallpapers.length > 0
-                                ? ((carousel.currentIndex + 1) + " из " + WallpaperState.wallpapers.length + " · " + (WallpaperState.wallpapers[carousel.currentIndex] ? WallpaperState.wallpapers[carousel.currentIndex].name : ""))
-                                : "Положите картинки в ~/Pictures/Wallpapers"
-                            color: MusicState.m3OnSurfaceVariant
-                            font.family: MusicState.fontUi
-                            font.pixelSize: 11
-                            elide: Text.ElideRight
-                        }
-                    }
-
-                    // Add Custom Folder Pill
-                    Rectangle {
-                        Layout.preferredHeight: 34
-                        Layout.preferredWidth: fldBtnTxt.implicitWidth + 22
-                        radius: 17
-                        color: wpWin.folderBarOpen ? MusicState.m3Primary : (fldBtnMa.containsMouse ? MusicState.m3SurfaceContainerHighest : MusicState.m3SurfaceContainerHigh)
-                        Behavior on color { ColorAnimation { duration: 150 } }
-                        Text {
-                            id: fldBtnTxt
-                            anchors.centerIn: parent
-                            text: "+ Папка"
-                            color: wpWin.folderBarOpen ? MusicState.m3OnPrimary : MusicState.m3OnSurface
-                            font.family: MusicState.fontUi; font.pixelSize: 12; font.weight: Font.Bold
-                        }
-                        MouseArea {
-                            id: fldBtnMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                            onClicked: wpWin.folderBarOpen = !wpWin.folderBarOpen
-                        }
-                    }
-
-                    // Random Wallpaper Pill
-                    Rectangle {
-                        visible: WallpaperState.wallpapers.length > 1
-                        Layout.preferredHeight: 34
-                        Layout.preferredWidth: rndTxt.implicitWidth + 22
-                        radius: 17
-                        color: rndMa.containsMouse ? MusicState.m3Primary : MusicState.m3PrimaryContainer
-                        Behavior on color { ColorAnimation { duration: 150 } }
-                        Text {
-                            id: rndTxt
-                            anchors.centerIn: parent
-                            text: "Случайные"
-                            color: rndMa.containsMouse ? MusicState.m3OnPrimary : MusicState.m3OnPrimaryContainer
-                            font.family: MusicState.fontUi; font.pixelSize: 12; font.weight: Font.Bold
-                        }
-                        MouseArea {
-                            id: rndMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                WallpaperState.pickRandom()
-                                carousel.currentIndex = WallpaperState.currentIndex
-                            }
-                        }
-                    }
-
-                    // Rescan Button
-                    Rectangle {
-                        Layout.preferredWidth: 34; Layout.preferredHeight: 34; radius: 17
-                        color: rscMa.containsMouse ? MusicState.m3SurfaceContainerHighest : MusicState.m3SurfaceContainerHigh
-                        SysIcon { anchors.centerIn: parent; name: "refresh"; size: 15; color: MusicState.m3OnSurface }
-                        MouseArea { id: rscMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: WallpaperState.scan() }
-                    }
-
-                    // Close Button
-                    Rectangle {
-                        Layout.preferredWidth: 34; Layout.preferredHeight: 34; radius: 17
-                        color: clsMa.containsMouse ? MusicState.m3SurfaceContainerHighest : MusicState.m3SurfaceContainerHigh
-                        SysIcon { anchors.centerIn: parent; name: "close"; size: 15; color: MusicState.m3OnSurface }
-                        MouseArea { id: clsMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: WallpaperState.open = false }
-                    }
-                }
-
-                // Custom Folders Manager Bar
-                ColumnLayout {
-                    visible: wpWin.folderBarOpen
-                    Layout.fillWidth: true
+                    anchors.fill: parent
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 12
                     spacing: 8
 
-                    RowLayout {
+                    SysIcon { name: "search"; size: 15; color: MusicState.m3Primary }
+
+                    TextInput {
+                        id: searchInput
                         Layout.fillWidth: true
-                        spacing: 8
-
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 36
-                            radius: 18
-                            color: MusicState.m3SurfaceContainerHigh
-
-                            TextInput {
-                                id: dirInput
-                                anchors.fill: parent
-                                anchors.leftMargin: 14
-                                anchors.rightMargin: 14
-                                verticalAlignment: TextInput.AlignVCenter
-                                color: MusicState.m3OnSurface
-                                font.family: MusicState.fontUi
-                                font.pixelSize: 12
-                                clip: true
-                                onAccepted: {
-                                    if (text.trim() !== "") {
-                                        WallpaperState.addCustomFolder(text)
-                                        text = ""
-                                    }
-                                }
-
-                                Text {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: "Путь к папке (например ~/Wallpapers или /mnt/data/walls)..."
-                                    color: MusicState.m3OnSurfaceVariant
-                                    font.family: MusicState.fontUi
-                                    font.pixelSize: 11
-                                    visible: dirInput.text === ""
-                                }
+                        color: MusicState.m3OnSurface
+                        selectionColor: MusicState.m3PrimaryContainer
+                        font.family: MusicState.fontUi
+                        font.pixelSize: 13
+                        clip: true
+                        onTextChanged: {
+                            wpWin.searchText = text
+                            if (wpWin.displayWallpapers.length > 0) {
+                                listView.currentIndex = 0
                             }
                         }
-
-                        Rectangle {
-                            Layout.preferredHeight: 36
-                            Layout.preferredWidth: addOkTxt.implicitWidth + 20
-                            radius: 18
-                            color: MusicState.m3Primary
-                            Text { id: addOkTxt; anchors.centerIn: parent; text: "Добавить"; color: MusicState.m3OnPrimary; font.family: MusicState.fontUi; font.pixelSize: 11; font.weight: Font.Bold }
-                            MouseArea {
-                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    if (dirInput.text.trim() !== "") {
-                                        WallpaperState.addCustomFolder(dirInput.text)
-                                        dirInput.text = ""
-                                    }
-                                }
+                        Keys.onEscapePressed: {
+                            if (text !== "") {
+                                text = ""
+                                wpWin.searchText = ""
+                            } else {
+                                wpWin.searchVisible = false
+                                rootItem.forceActiveFocus()
                             }
                         }
+                        Keys.onReturnPressed: {
+                            wpWin.confirmPick(listView.currentIndex)
+                        }
+                        Keys.onLeftPressed: {
+                            const n = wpWin.displayWallpapers.length
+                            if (n > 0) listView.currentIndex = (listView.currentIndex - 1 + n) % n
+                        }
+                        Keys.onRightPressed: {
+                            const n = wpWin.displayWallpapers.length
+                            if (n > 0) listView.currentIndex = (listView.currentIndex + 1) % n
+                        }
 
-                        Rectangle {
-                            Layout.preferredHeight: 36
-                            Layout.preferredWidth: brwTxt.implicitWidth + 20
-                            radius: 18
-                            color: MusicState.m3PrimaryContainer
-                            Text { id: brwTxt; anchors.centerIn: parent; text: "Обзор..."; color: MusicState.m3OnPrimaryContainer; font.family: MusicState.fontUi; font.pixelSize: 11; font.weight: Font.Bold }
-                            MouseArea {
-                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                onClicked: WallpaperState.browseFolderDialog()
-                            }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: searchInput.text === ""
+                            text: "Поиск обоев по имени..."
+                            color: MusicState.m3OnSurfaceVariant
+                            opacity: 0.65
+                            font.family: MusicState.fontUi
+                            font.pixelSize: 13
                         }
                     }
 
-                    Flow {
-                        Layout.fillWidth: true
-                        spacing: 6
-                        visible: (ShellConfig.wallpaperDirs || []).length > 0
-
-                        Repeater {
-                            model: ShellConfig.wallpaperDirs || []
-                            delegate: Rectangle {
-                                required property string modelData
-                                height: 26
-                                width: chipRow.implicitWidth + 16
-                                radius: 13
-                                color: MusicState.m3SurfaceContainerHigh
-
-                                RowLayout {
-                                    id: chipRow
-                                    anchors.centerIn: parent
-                                    spacing: 6
-                                    Text { text: modelData; color: MusicState.m3OnSurface; font.family: MusicState.fontUi; font.pixelSize: 11 }
-                                    SysIcon { name: "close"; size: 11; color: MusicState.m3OnSurfaceVariant }
-                                }
-                                MouseArea {
-                                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                    onClicked: WallpaperState.removeCustomFolder(modelData)
-                                }
-                            }
+                    SysIcon {
+                        visible: searchInput.text !== ""
+                        name: "close"; size: 13; color: MusicState.m3OnSurfaceVariant
+                        MouseArea {
+                            anchors.fill: parent; anchors.margins: -6; cursorShape: Qt.PointingHandCursor
+                            onClicked: { searchInput.text = ""; wpWin.searchText = "" }
                         }
                     }
                 }
+            }
 
-                // Cover-Flow Horizontal Carousel
-                Item {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
+            // Current Wallpaper Caption + Counter + Quick Search Trigger
+            RowLayout {
+                Layout.alignment: Qt.AlignHCenter
+                spacing: 12
 
-                    ListView {
-                        id: carousel
-                        anchors.fill: parent
-                        orientation: ListView.Horizontal
-                        spacing: 16
-                        clip: true
-                        highlightRangeMode: ListView.StrictlyEnforceRange
-                        preferredHighlightBegin: (width - 340) / 2
-                        preferredHighlightEnd: (width + 340) / 2
-                        highlightMoveDuration: 340
-                        model: WallpaperState.wallpapers
+                readonly property var curWp: wpWin.displayWallpapers[listView.currentIndex]
 
-                        delegate: Item {
-                            required property var modelData
-                            required property int index
-                            readonly property bool isCur: index === carousel.currentIndex
+                Text {
+                    text: parent.curWp ? parent.curWp.name : ""
+                    color: "#FFFFFF"
+                    font.family: MusicState.fontUi
+                    font.pixelSize: 15
+                    font.weight: Font.Bold
+                }
 
-                            width: 340
-                            height: carousel.height
+                Text {
+                    visible: wpWin.displayWallpapers.length > 0
+                    text: (listView.currentIndex + 1) + " / " + wpWin.displayWallpapers.length
+                    color: "#BBBBBB"
+                    font.family: MusicState.fontUi
+                    font.pixelSize: 12
+                    font.weight: Font.Medium
+                }
 
-                            Rectangle {
-                                anchors.centerIn: parent
-                                width: 332
-                                height: 196
-                                radius: 24
-                                color: MusicState.m3SurfaceContainerHigh
-                                scale: isCur ? 1.0 : 0.88
-                                opacity: isCur ? 1.0 : 0.62
-                                border.width: isCur ? 3 : 0
-                                border.color: MusicState.m3Primary
+                Rectangle {
+                    visible: !wpWin.searchVisible
+                    Layout.preferredHeight: 26
+                    Layout.preferredWidth: hintRow.implicitWidth + 18
+                    radius: 13
+                    color: srchPillMa.containsMouse ? MusicState.m3PrimaryContainer : Qt.rgba(1, 1, 1, 0.12)
+                    Behavior on color { ColorAnimation { duration: 140 } }
 
-                                Behavior on scale   { M3Anim { duration: 300 } }
-                                Behavior on opacity { M3Anim { duration: 240 } }
-
-                                ClippingRectangle {
-                                    anchors.fill: parent
-                                    anchors.margins: isCur ? 3 : 0
-                                    radius: isCur ? 21 : 24
-                                    color: MusicState.m3SurfaceContainer
-
-                                    Image {
-                                        anchors.fill: parent
-                                        source: "file://" + modelData.path
-                                        fillMode: Image.PreserveAspectCrop
-                                        asynchronous: true
-                                        sourceSize: Qt.size(640, 360)
-                                    }
-
-                                    // Filename pill at bottom of card
-                                    Rectangle {
-                                        anchors {
-                                            bottom: parent.bottom
-                                            left: parent.left
-                                            right: parent.right
-                                            margins: 10
-                                        }
-                                        height: 28
-                                        radius: 14
-                                        color: Qt.rgba(0, 0, 0, 0.62)
-
-                                        Text {
-                                            anchors.fill: parent
-                                            anchors.leftMargin: 12
-                                            anchors.rightMargin: 12
-                                            verticalAlignment: Text.AlignVCenter
-                                            text: modelData.name
-                                            color: "#FFFFFF"
-                                            font.family: MusicState.fontUi
-                                            font.pixelSize: 11
-                                            font.weight: Font.SemiBold
-                                            elide: Text.ElideRight
-                                        }
-                                    }
-                                }
-
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        if (isCur) {
-                                            WallpaperState.selectIndex(index)
-                                            WallpaperState.open = false
-                                        } else {
-                                            carousel.currentIndex = index
-                                            WallpaperState.selectIndex(index)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Left Arrow Button (Previous Wallpaper)
-                    Rectangle {
-                        id: prevWpBtn
-                        visible: WallpaperState.wallpapers.length > 1
-                        anchors {
-                            left: parent.left
-                            verticalCenter: parent.verticalCenter
-                            leftMargin: 6
-                        }
-                        width: 44
-                        height: 44
-                        radius: 22
-                        z: 15
-                        color: prevWpMa.containsMouse ? MusicState.m3Primary : MusicState.m3SurfaceContainerHigh
-                        Behavior on color { ColorAnimation { duration: 150 } }
-
-                        SysIcon {
-                            anchors.centerIn: parent
-                            name: "chevron_left"
-                            size: 20
-                            color: prevWpMa.containsMouse ? MusicState.m3OnPrimary : MusicState.m3OnSurface
-                        }
-
-                        MouseArea {
-                            id: prevWpMa
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                carousel.currentIndex = (carousel.currentIndex - 1 + WallpaperState.wallpapers.length) % WallpaperState.wallpapers.length
-                                WallpaperState.selectIndex(carousel.currentIndex)
-                            }
-                        }
-                    }
-
-                    // Right Arrow Button (Next Wallpaper)
-                    Rectangle {
-                        id: nextWpBtn
-                        visible: WallpaperState.wallpapers.length > 1
-                        anchors {
-                            right: parent.right
-                            verticalCenter: parent.verticalCenter
-                            rightMargin: 6
-                        }
-                        width: 44
-                        height: 44
-                        radius: 22
-                        z: 15
-                        color: nextWpMa.containsMouse ? MusicState.m3Primary : MusicState.m3SurfaceContainerHigh
-                        Behavior on color { ColorAnimation { duration: 150 } }
-
-                        SysIcon {
-                            anchors.centerIn: parent
-                            name: "chevron_right"
-                            size: 20
-                            color: nextWpMa.containsMouse ? MusicState.m3OnPrimary : MusicState.m3OnSurface
-                        }
-
-                        MouseArea {
-                            id: nextWpMa
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                carousel.currentIndex = (carousel.currentIndex + 1) % WallpaperState.wallpapers.length
-                                WallpaperState.selectIndex(carousel.currentIndex)
-                            }
-                        }
-                    }
-
-                    Text {
+                    RowLayout {
+                        id: hintRow
                         anchors.centerIn: parent
-                        visible: WallpaperState.wallpapers.length === 0 && !WallpaperState.scanning
-                        text: "Обои не найдены — добавьте картинки в ~/Pictures/Wallpapers"
-                        color: MusicState.m3OnSurfaceVariant
-                        font.family: MusicState.fontUi
-                        font.pixelSize: 13
+                        spacing: 5
+                        SysIcon { name: "search"; size: 12; color: srchPillMa.containsMouse ? MusicState.m3OnPrimaryContainer : "#FFFFFF" }
+                        Text {
+                            text: "Ctrl+F"
+                            color: srchPillMa.containsMouse ? MusicState.m3OnPrimaryContainer : "#DDDDDD"
+                            font.family: MusicState.fontUi
+                            font.pixelSize: 11
+                            font.weight: Font.Medium
+                        }
+                    }
+
+                    MouseArea {
+                        id: srchPillMa
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: { wpWin.searchVisible = true; searchInput.forceActiveFocus() }
                     }
                 }
             }

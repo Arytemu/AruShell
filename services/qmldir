@@ -7,3 +7,4 @@ singleton ShellConfig 1.0 ShellConfig.qml
 singleton WallpaperState 1.0 WallpaperState.qml
 singleton LockState 1.0 LockState.qml
 singleton GlobeSearchState 1.0 GlobeSearchState.qml
+singleton SharePickerState 1.0 SharePickerState.qml

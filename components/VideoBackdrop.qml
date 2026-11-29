@@ -31,29 +31,58 @@ Item {
         return false
     }
     readonly property bool hasCustomWall: ShellConfig.wallpaperPath !== ""
+    readonly property string _wpLower: String(ShellConfig.wallpaperPath || "").toLowerCase()
+    readonly property bool isVideoWall: _wpLower.endsWith(".mp4") || _wpLower.endsWith(".webm") || _wpLower.endsWith(".mkv")
+    readonly property bool isGifWall: _wpLower.endsWith(".gif")
 
     Rectangle {
         anchors.fill: parent
         color: "#09090D"
     }
 
-    // Unified always-visible backdrop content (Wallpaper + Fluid Art + Live Video)
-    // Keeping this always visible eliminates ANY black flash when blur animates in/out!
+    // Unified always-visible backdrop content (Static / GIF / Video Wallpaper + Fluid Art + Live Music Video)
     Item {
         id: backdropContent
         anchors.fill: parent
 
-        // --- Layer 0: Crisp User Wallpaper ---
+        // --- Layer 0A: Crisp Static User Wallpaper ---
         Image {
             id: userWallpaper
             anchors.fill: parent
-            source: root.hasCustomWall ? ("file://" + ShellConfig.wallpaperPath) : ""
+            visible: root.hasCustomWall && !root.isVideoWall && !root.isGifWall
+            source: visible ? ("file://" + ShellConfig.wallpaperPath) : ""
             sourceSize: Qt.size(Math.max(1280, Math.round(root.width)), Math.max(720, Math.round(root.height)))
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             smooth: true
-            opacity: (root.hasCustomWall && status === Image.Ready) ? 1.0 : 0.0
+            opacity: (visible && status === Image.Ready) ? 1.0 : 0.0
             Behavior on opacity { NumberAnimation { duration: 420; easing.type: Easing.InOutCubic } }
+        }
+
+        // --- Layer 0B: Animated GIF Wallpaper ---
+        AnimatedImage {
+            id: gifWallpaper
+            anchors.fill: parent
+            visible: root.hasCustomWall && root.isGifWall
+            source: visible ? ("file://" + ShellConfig.wallpaperPath) : ""
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            playing: visible && root.desktopIsEmpty && !LockState.locked
+            smooth: true
+        }
+
+        // --- Layer 0C: Live Video Wallpaper (.mp4 / .webm / .mkv, pauses automatically when windows cover desktop!) ---
+        Loader {
+            id: wallVideoLoader
+            anchors.fill: parent
+            active: root.hasCustomWall && root.isVideoWall
+            source: "WallpaperVideoLayer.qml"
+            onLoaded: {
+                if (item) {
+                    item.videoPath = Qt.binding(function() { return ShellConfig.wallpaperPath })
+                    item.shouldPlay = Qt.binding(function() { return root.desktopIsEmpty && !LockState.locked })
+                }
+            }
         }
 
         // --- Layer A: Blurred Animated Album Art (only when music is playing & not minimized) ---

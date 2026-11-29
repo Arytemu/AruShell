@@ -491,6 +491,134 @@ PanelWindow {
                                 }
                             }
 
+                            // Wallpaper Folders Manager (for Super+W 3D Carousel)
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: wpFldCol.implicitHeight + 28
+                                radius: 20
+                                color: MusicState.m3SurfaceContainerHigh
+
+                                ColumnLayout {
+                                    id: wpFldCol
+                                    anchors.fill: parent
+                                    anchors.margins: 14
+                                    spacing: 10
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 1
+                                            Text { text: "Папки с обоями (Super + W)"; color: MusicState.m3OnSurface; font.family: MusicState.fontUi; font.pixelSize: 13; font.weight: Font.Bold }
+                                            Text {
+                                                text: (ShellConfig.wallpaperDirs || []).length > 0
+                                                    ? "Сканируются только выбранные папки (" + WallpaperState.wallpapers.length + " обоев)"
+                                                    : "По умолчанию: ~/Pictures/Wallpapers, ~/Wallpapers (" + WallpaperState.wallpapers.length + " обоев)"
+                                                color: MusicState.m3OnSurfaceVariant; font.family: MusicState.fontUi; font.pixelSize: 10
+                                                elide: Text.ElideRight; Layout.fillWidth: true
+                                            }
+                                        }
+                                        Rectangle {
+                                            Layout.preferredHeight: 30; Layout.preferredWidth: openWpTxt.implicitWidth + 18; radius: 15
+                                            color: openWpMa.containsMouse ? MusicState.m3Primary : MusicState.m3PrimaryContainer
+                                            Behavior on color { ColorAnimation { duration: 140 } }
+                                            Text { id: openWpTxt; anchors.centerIn: parent; text: "Карусель"; color: openWpMa.containsMouse ? MusicState.m3OnPrimary : MusicState.m3OnPrimaryContainer; font.family: MusicState.fontUi; font.pixelSize: 11; font.weight: Font.Bold }
+                                            MouseArea { id: openWpMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: WallpaperState.toggle() }
+                                        }
+                                    }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+
+                                        Rectangle {
+                                            Layout.fillWidth: true; Layout.preferredHeight: 36; radius: 18
+                                            color: MusicState.m3SurfaceContainer
+                                            border.width: wpDirInput.activeFocus ? 1.5 : 1
+                                            border.color: wpDirInput.activeFocus ? MusicState.m3Primary : MusicState.m3OutlineVariant
+
+                                            TextInput {
+                                                id: wpDirInput
+                                                anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12
+                                                verticalAlignment: TextInput.AlignVCenter
+                                                color: MusicState.m3OnSurface
+                                                selectionColor: MusicState.m3PrimaryContainer
+                                                font.family: MusicState.fontUi; font.pixelSize: 12
+                                                clip: true
+                                                onAccepted: {
+                                                    if (text.trim() !== "") {
+                                                        WallpaperState.addCustomFolder(text.trim())
+                                                        text = ""
+                                                    }
+                                                }
+                                                Text {
+                                                    anchors.fill: parent; verticalAlignment: Text.AlignVCenter
+                                                    visible: wpDirInput.text === ""
+                                                    text: "~/Изображения/Wallpapers"
+                                                    color: MusicState.m3OnSurfaceVariant; opacity: 0.6
+                                                    font.family: MusicState.fontUi; font.pixelSize: 12
+                                                }
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            Layout.preferredHeight: 36; Layout.preferredWidth: 82; radius: 18
+                                            color: addDirMa.containsMouse ? MusicState.m3Primary : MusicState.m3PrimaryContainer
+                                            Behavior on color { ColorAnimation { duration: 140 } }
+                                            Text { anchors.centerIn: parent; text: "Добавить"; color: addDirMa.containsMouse ? MusicState.m3OnPrimary : MusicState.m3OnPrimaryContainer; font.family: MusicState.fontUi; font.pixelSize: 11; font.weight: Font.Bold }
+                                            MouseArea {
+                                                id: addDirMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    if (wpDirInput.text.trim() !== "") {
+                                                        WallpaperState.addCustomFolder(wpDirInput.text.trim())
+                                                        wpDirInput.text = ""
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            Layout.preferredHeight: 36; Layout.preferredWidth: 76; radius: 18
+                                            color: brwDirMa.containsMouse ? MusicState.m3SecondaryContainer : MusicState.m3SurfaceContainer
+                                            Behavior on color { ColorAnimation { duration: 140 } }
+                                            Text { anchors.centerIn: parent; text: "Обзор"; color: brwDirMa.containsMouse ? MusicState.m3OnSecondaryContainer : MusicState.m3OnSurface; font.family: MusicState.fontUi; font.pixelSize: 11; font.weight: Font.Bold }
+                                            MouseArea { id: brwDirMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: WallpaperState.browseFolderDialog() }
+                                        }
+
+                                        Rectangle {
+                                            Layout.preferredHeight: 36; Layout.preferredWidth: 36; radius: 18
+                                            color: rscDirMa.containsMouse ? MusicState.m3SurfaceContainerHighest : MusicState.m3SurfaceContainer
+                                            SysIcon { anchors.centerIn: parent; name: "refresh"; size: 15; color: MusicState.m3OnSurface }
+                                            MouseArea { id: rscDirMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: WallpaperState.scan() }
+                                        }
+                                    }
+
+                                    Flow {
+                                        visible: (ShellConfig.wallpaperDirs || []).length > 0
+                                        Layout.fillWidth: true
+                                        spacing: 6
+                                        Repeater {
+                                            model: ShellConfig.wallpaperDirs || []
+                                            delegate: Rectangle {
+                                                required property string modelData
+                                                height: 26; width: swFldRow.implicitWidth + 20; radius: 13
+                                                color: MusicState.m3SurfaceContainerHighest
+                                                Row {
+                                                    id: swFldRow; anchors.centerIn: parent; spacing: 6
+                                                    Text { text: modelData; color: MusicState.m3OnSurface; font.family: MusicState.fontUi; font.pixelSize: 11 }
+                                                    SysIcon { name: "close"; size: 11; color: MusicState.m3OnSurfaceVariant }
+                                                }
+                                                MouseArea {
+                                                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                                    onClicked: WallpaperState.removeCustomFolder(modelData)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
                             // Notification Bell Shape Picker
                             Text { text: "Шейп кнопки уведомлений"; color: MusicState.m3OnSurfaceVariant; font.family: MusicState.fontUi; font.pixelSize: 12; font.weight: Font.SemiBold }
                             RowLayout {
@@ -754,6 +882,61 @@ PanelWindow {
                                     }
                                 }
                             }
+                            // Weather City Override (fixes inaccurate ISP IP geolocation)
+                            Rectangle {
+                                Layout.fillWidth: true; Layout.preferredHeight: 62; radius: 18; color: MusicState.m3SurfaceContainerHigh
+                                RowLayout {
+                                    anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 12; spacing: 10
+                                    ColumnLayout {
+                                        spacing: 1
+                                        Text { text: "Город для погоды"; color: MusicState.m3OnSurface; font.family: MusicState.fontUi; font.pixelSize: 13; font.weight: Font.Medium }
+                                        Text { text: "Пусто = авто по IP (если ISP ошибается, впиши город)"; color: MusicState.m3OnSurfaceVariant; font.family: MusicState.fontUi; font.pixelSize: 10 }
+                                    }
+                                    Rectangle {
+                                        Layout.fillWidth: true; Layout.preferredHeight: 34; radius: 17
+                                        color: MusicState.m3SurfaceContainer
+                                        border.width: cityInput.activeFocus ? 1.5 : 1
+                                        border.color: cityInput.activeFocus ? MusicState.m3Primary : MusicState.m3OutlineVariant
+                                        TextInput {
+                                            id: cityInput
+                                            anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12
+                                            verticalAlignment: TextInput.AlignVCenter
+                                            text: ShellConfig.weatherCity
+                                            color: MusicState.m3OnSurface
+                                            selectionColor: MusicState.m3PrimaryContainer
+                                            font.family: MusicState.fontUi; font.pixelSize: 12
+                                            clip: true
+                                            onAccepted: {
+                                                ShellConfig.weatherCity = text.trim()
+                                                ShellConfig.save()
+                                                SystemState.refreshWeather()
+                                            }
+                                            Text {
+                                                anchors.fill: parent; verticalAlignment: Text.AlignVCenter
+                                                visible: cityInput.text === ""
+                                                text: "Например: Ставрополь"
+                                                color: MusicState.m3OnSurfaceVariant; opacity: 0.6
+                                                font.family: MusicState.fontUi; font.pixelSize: 12
+                                            }
+                                        }
+                                    }
+                                    Rectangle {
+                                        Layout.preferredHeight: 34; Layout.preferredWidth: 42; radius: 17
+                                        color: applyCityMa.containsMouse ? MusicState.m3Primary : MusicState.m3PrimaryContainer
+                                        Behavior on color { ColorAnimation { duration: 140 } }
+                                        Text { anchors.centerIn: parent; text: "ОК"; color: applyCityMa.containsMouse ? MusicState.m3OnPrimary : MusicState.m3OnPrimaryContainer; font.family: MusicState.fontUi; font.pixelSize: 11; font.weight: Font.Bold }
+                                        MouseArea {
+                                            id: applyCityMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                ShellConfig.weatherCity = cityInput.text.trim()
+                                                ShellConfig.save()
+                                                SystemState.refreshWeather()
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
                             // Game Mode Toggle
                             Rectangle {
                                 Layout.fillWidth: true; Layout.preferredHeight: 52; radius: 18; color: MusicState.m3SurfaceContainerHigh
@@ -942,7 +1125,7 @@ PanelWindow {
 
                                     Repeater {
                                         model: [
-                                            { k: "Версия AruShell", v: "v1.2.5" },
+                                            { k: "Версия AruShell", v: "v1.3.5" },
                                             { k: "Пользователь",    v: SystemState.userName || "user" },
                                             { k: "Хост",         v: SystemState.hostName || "linux" },
                                             { k: "Система",      v: SystemState.distroName || "CachyOS" },

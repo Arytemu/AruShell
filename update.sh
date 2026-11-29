@@ -25,6 +25,11 @@ chmod +x "${TARGET_DIR}/services/backend.py" \
          "${TARGET_DIR}/services/kitty_autofont.py" \
          "${TARGET_DIR}/services/clip_preview.py" \
          "${TARGET_DIR}/services/theme_sync.py" \
+         "${TARGET_DIR}/services/weather.py" \
+         "${TARGET_DIR}/services/sddm_sync.py" \
+         "${TARGET_DIR}/services/wall_scan.py" \
+         "${TARGET_DIR}/services/screenrec.sh" \
+         "${TARGET_DIR}/services/share_picker.sh" \
          "${TARGET_DIR}/services/hypr_anims.py" \
          "${TARGET_DIR}/services/smart_lock.sh" \
          "${TARGET_DIR}/services/audio_mixer.py" \
@@ -157,7 +162,7 @@ if os.path.isfile(lua_main):
         flags=re.S,
     )
     txt = re.sub(
-        r"\n?-- AruShell lock & wallpaper binds\n(?:[^\n]*(?:SUPER \+ [WL]|hypridle|quickshell)[^\n]*\n?)+",
+        r"\n?-- AruShell lock & wallpaper binds\n(?:[^\n]*(?:SUPER \+ [WLB]|SUPER \+ SHIFT|Print|hypridle|quickshell)[^\n]*\n?)+",
         "\n",
         txt,
     )
@@ -174,6 +179,14 @@ if os.path.isfile(lua_main):
         'pcall(function() hl.unbind("SUPER + B") end)\n'
         'pcall(function() hl.unbind("SUPER + b") end)\n'
         'hl.bind("SUPER + B", hl.dsp.exec_cmd("quickshell ipc -c AruShell call globe toggle"))\n'
+    'pcall(function() hl.unbind("SUPER + SHIFT + S") end)\n'
+    'pcall(function() hl.unbind("SUPER + SHIFT + s") end)\n'
+    'pcall(function() hl.unbind("SUPER + Shift + S") end)\n'
+    'pcall(function() hl.unbind("SUPER + SHIFT + code:39") end)\n'
+    'hl.bind("SUPER + SHIFT + S", hl.dsp.exec_cmd("quickshell ipc -c AruShell call screenshot open"))\n'
+    'hl.bind("SUPER + SHIFT + code:39", hl.dsp.exec_cmd("quickshell ipc -c AruShell call screenshot open"))\n'
+    'pcall(function() hl.unbind("Print") end)\n'
+    'hl.bind("Print", hl.dsp.exec_cmd("quickshell ipc -c AruShell call screenshot open"))\n'
         'hl.config({ general = { border_size = 2 }, decoration = { active_opacity = 1.0, inactive_opacity = 0.94, fullscreen_opacity = 1.0, blur = { enabled = true, size = 7, passes = 3, vibrancy = 0.22, ignore_opacity = true, new_optimizations = true } } })\n'
         'hl.window_rule({ name = "arushell-kitty-glass", match = { class = "kitty" }, opacity = "1.0 override 0.94 override" })\n'
         'hl.window_rule({ name = "arushell-games-opaque", match = { class = "^(steam_app_.*|gamescope|mpv|vlc|firefox|zen)$" }, opacity = "1.0 override 1.0 override" })\n'
@@ -259,6 +272,19 @@ open(p, "w", encoding="utf-8").write(txt.rstrip() + "\n" + block)
 GTKEOF
 done
 echo "  [OK] Настроен полупрозрачный фон (без замутнения текста) для GTK3/GTK4 окон"
+
+# 4. Configure Material You AruShell Screen-Share Picker for xdg-desktop-portal-hyprland
+mkdir -p "${HOME}/.config/hypr"
+cat > "${HOME}/.config/hypr/xdph.conf" <<XDPH_EOF
+screencopy {
+    custom_picker_binary = ${TARGET_DIR}/services/share_picker.sh
+    cursor_mode = 2
+}
+XDPH_EOF
+if command -v systemctl >/dev/null 2>&1; then
+    systemctl --user restart xdg-desktop-portal-hyprland.service 2>/dev/null || true
+fi
+echo "  [OK] Подключён Material You выборщик демонстрации экрана (xdph.conf)"
 
 if command -v hypridle >/dev/null 2>&1; then
     pkill -x hypridle 2>/dev/null || true

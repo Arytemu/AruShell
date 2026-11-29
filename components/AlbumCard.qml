@@ -20,7 +20,7 @@ Column {
     Item {
         id: cardContainer
         width: parent.width
-        height: 392
+        height: 396
         scale: cardHover.containsMouse ? 1.015 : 1.0
         Behavior on scale { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
 
@@ -59,7 +59,7 @@ Column {
             Column {
                 anchors.fill: parent
                 anchors.margins: 14
-                spacing: 11
+                spacing: 9
 
                 // Rounded Album Art (click toggles play/pause)
                 Item {
@@ -119,6 +119,45 @@ Column {
                         onClicked: MusicState.togglePlay()
                     }
 
+                    // Other Lyrics / Search Button (top-left corner of cover, symmetric to minimize button)
+                    Rectangle {
+                        id: otherLyricsBtn
+                        visible: MusicState.hasTrack
+                        anchors {
+                            top: parent.top
+                            left: parent.left
+                            topMargin: 10
+                            leftMargin: 10
+                        }
+                        width: 30
+                        height: 30
+                        radius: 15
+                        z: 6
+                        color: otherMouse.containsMouse
+                            ? MusicState.m3PrimaryContainer
+                            : Qt.rgba(MusicState.m3SurfaceContainer.r, MusicState.m3SurfaceContainer.g, MusicState.m3SurfaceContainer.b, 0.80)
+                        border.width: 1
+                        border.color: otherMouse.containsMouse ? MusicState.m3Primary : MusicState.m3OutlineVariant
+                        scale: otherMouse.pressed ? 0.90 : (otherMouse.containsMouse ? 1.06 : 1.0)
+                        Behavior on color { ColorAnimation { duration: 150 } }
+                        Behavior on scale { M3Anim { duration: 180 } }
+
+                        SysIcon {
+                            anchors.centerIn: parent
+                            name: "search"
+                            size: 14
+                            color: otherMouse.containsMouse ? MusicState.m3OnPrimaryContainer : MusicState.m3OnSurface
+                        }
+
+                        MouseArea {
+                            id: otherMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: MusicState.nextLyricsVariant()
+                        }
+                    }
+
                     // Minimize-to-Dynamic-Island Button (top-right corner of cover)
                     Rectangle {
                         id: minIslandBtn
@@ -159,28 +198,35 @@ Column {
                     }
                 }
 
-                // Track Title & Artist (Genre-adaptive typography with smooth morph!)
+                // Track Title & Artist (Fixed-height slots so mood fonts never push controls down!)
                 Column {
                     width: parent.width
+                    height: 42
                     spacing: 2
+                    clip: true
                     opacity: MusicState.moodFontOpacity
                     scale: MusicState.moodFontScale
 
                     Text {
                         width: parent.width
+                        height: 22
+                        verticalAlignment: Text.AlignVCenter
                         horizontalAlignment: Text.AlignHCenter
                         text: MusicState.hasTrack ? MusicState.trackTitle : "Not Playing"
                         color: MusicState.m3OnSurface
                         font.family: MusicState.trackMoodFont
                         font.italic: MusicState.trackMoodItalic
                         font.letterSpacing: MusicState.trackMoodSpacing
-                        font.pixelSize: MusicState.trackGenre === "rap" ? 20 : 15
+                        font.pixelSize: MusicState.trackGenre === "rap" ? 18 : 15
                         font.weight: Font.Bold
+                        maximumLineCount: 1
                         elide: Text.ElideRight
                     }
 
                     Text {
                         width: parent.width
+                        height: 18
+                        verticalAlignment: Text.AlignVCenter
                         horizontalAlignment: Text.AlignHCenter
                         visible: MusicState.statusBannerText === ""
                         text: MusicState.hasTrack
@@ -189,7 +235,8 @@ Column {
                         color: MusicState.m3OnSurfaceVariant
                         font.family: MusicState.trackMoodFont
                         font.italic: MusicState.trackMoodItalic
-                        font.pixelSize: MusicState.trackGenre === "rap" ? 14 : 12
+                        font.pixelSize: MusicState.trackGenre === "rap" ? 13 : 12
+                        maximumLineCount: 1
                         elide: Text.ElideRight
                     }
 
@@ -313,49 +360,4 @@ Column {
         }
     }
 
-    // Material 3 Tonal Button: "Other lyrics"
-    Rectangle {
-        anchors.horizontalCenter: parent.horizontalCenter
-        visible: MusicState.hasTrack
-        height: 36
-        width: otherLyricsRow.implicitWidth + 32
-        radius: 18
-        color: otherMouse.containsMouse ? MusicState.m3PrimaryContainer : MusicState.m3SurfaceContainerHigh
-
-        Behavior on color { ColorAnimation { duration: 150 } }
-
-        RowLayout {
-            id: otherLyricsRow
-            anchors.centerIn: parent
-            spacing: 8
-
-            IconImage {
-                Layout.preferredWidth: 14
-                Layout.preferredHeight: 14
-                Layout.alignment: Qt.AlignVCenter
-                implicitSize: 14
-                source: Quickshell.iconPath("system-search-symbolic", true) || Quickshell.iconPath("edit-find-symbolic", true)
-            }
-
-            Text {
-                text: MusicState.lyricsTotalVariants > 1
-                    ? ("Other lyrics (" + (MusicState.lyricsAltIndex % MusicState.lyricsTotalVariants + 1) + "/" + MusicState.lyricsTotalVariants + ")")
-                    : "Other lyrics"
-                color: otherMouse.containsMouse ? MusicState.m3OnPrimaryContainer : MusicState.m3OnSurface
-                font.family: MusicState.fontUi
-                font.pixelSize: 12
-                font.weight: Font.SemiBold
-                verticalAlignment: Text.AlignVCenter
-                Layout.alignment: Qt.AlignVCenter
-            }
-        }
-
-        MouseArea {
-            id: otherMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: MusicState.nextLyricsVariant()
-        }
-    }
 }
